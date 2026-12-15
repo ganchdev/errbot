@@ -1,0 +1,38 @@
+{{- /*
+ingress.yaml: routes https://<ingress.host> to the web Service.
+Traefik (k3s's ingress controller) reads it. cert-manager sees the
+cluster-issuer annotation + tls block, gets a Let's Encrypt certificate and
+stores it in the tls Secret, which Traefik then serves.
+*/ -}}
+{{- if .Values.ingress.enabled }}
+{{- $web := .Values.processes.web | default dict }}
+{{- if not $web.port }}
+{{- fail "ingress.enabled needs processes.web with a port (the Ingress points at the web Service)" }}
+{{- end }}
+{{- $host := include "errbot.host" . }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "errbot.fullname" . }}
+  labels:
+    {{- include "errbot.componentLabels" (dict "ctx" . "component" "web") | nindent 4 }}
+  annotations:
+    cert-manager.io/cluster-issuer: {{ .Values.ingress.clusterIssuer }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  tls:
+    - hosts:
+        - {{ $host | quote }}
+      secretName: {{ .Values.ingress.tlsSecretName | default (printf "%s-tls" (include "errbot.fullname" .)) }}
+  rules:
+    - host: {{ $host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "errbot.fullname" . }}-web
+                port:
+                  name: http
+{{- end }}

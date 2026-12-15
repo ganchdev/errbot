@@ -1,0 +1,53 @@
+{{- /*
+migrate-job.yaml: a Job that runs `bin/rails db:prepare` once, BEFORE
+every install and upgrade (Helm pre-install,pre-upgrade hook, weight 0,
+so it runs after the PVC hook at -10). If it fails, Helm stops and the
+Deployments keep running the old version.
+
+Env is written INLINE, not loaded from the ConfigMap: on the first install,
+hooks run before any normal object exists, so the ConfigMap isn't there yet.
+The Secret is created by hand beforehand, so envFrom on it is fine.
+
+Disable with migrate.enabled=false (used for the data cutover).
+*/ -}}
+{{- if .Values.migrate.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "errbot.fullname" . }}-migrate
+  labels:
+    {{- include "errbot.componentLabels" (dict "ctx" . "component" "migrate") | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "0"
+    # before-hook-creation: delete last run's Job first (Jobs can't be updated).
+    # hook-succeeded: clean up on success. A FAILED Job is kept for `kubectl logs`.
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.migrate.backoffLimit }}
+  template:
+    metadata:
+      labels:
+        {{- include "errbot.componentLabels" (dict "ctx" . "component" "migrate") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      {{- include "errbot.podSecurityContext" . | nindent 6 }}
+      {{- include "errbot.storageVolume" . | nindent 6 }}
+      containers:
+        - name: migrate
+          image: {{ include "errbot.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            {{- toYaml .Values.migrate.command | nindent 12 }}
+          env:
+            {{- range $key, $value := .Values.env }}
+            - name: {{ $key }}
+              value: {{ $value | toString | quote }}
+            {{- end }}
+            - name: APP_HOST
+              value: {{ include "errbot.appHost" . | quote }}
+          envFrom:
+            - secretRef:
+                name: {{ .Values.existingSecret }}
+          {{- include "errbot.storageMount" . | nindent 10 }}
+{{- end }}

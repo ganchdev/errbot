@@ -1,0 +1,13 @@
+# Files Helm leaves out when packaging the chart (`helm package`).
+.DS_Store
+.git/
+.gitignore
+*.swp
+*.bak
+*.tmp
+*.orig
+*~
+.idea/
+.vscode/
+# Design notes are for humans, not for the packaged chart.
+CHART.md

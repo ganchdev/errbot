@@ -1,0 +1,145 @@
+# Default values for the errbot chart.
+#
+# Every key is tagged with who owns it:
+#   [chart]  = a fact about errbot itself. Lives here, rarely overridden.
+#   [node01] = a fact about the cluster it runs on. The default below is a
+#              sensible placeholder; the real value is set by the HelmChart
+#              release file in the node01 repo.
+# See CHART.md for the full explanation.
+
+# ---------------------------------------------------------------------------
+# Container image
+# ---------------------------------------------------------------------------
+image:
+  # [chart] Where CI pushes errbot images (.github/workflows/ci.yml).
+  repository: ghcr.io/ganchdev/errbot
+  # [node01] Image tag to run. Empty = use .Chart.AppVersion from Chart.yaml.
+  # Always an immutable version like "1.2.0", never "stable", so a
+  # deploy is reproducible and rolling back means changing a single value.
+  tag: ""
+  # [chart] Only pull when the tag isn't on the node yet. Safe because tags are immutable.
+  pullPolicy: IfNotPresent
+
+# ---------------------------------------------------------------------------
+# Long-running processes: one Deployment per entry
+# ---------------------------------------------------------------------------
+# A map (not a list) so deployment.yaml can `range` over it and so node01
+# can override a single field, e.g. `processes.worker.replicas: 1`.
+# The map key becomes the Deployment name suffix and the
+# app.kubernetes.io/component label (errbot-web, errbot-worker, ...).
+#
+# `command` is rendered into the container's `args`, NOT its `command`.
+# In Kubernetes, `command` replaces the image ENTRYPOINT and `args` replaces
+# CMD. Using `args` keeps the image's /rails/bin/docker-entrypoint in front,
+# exactly as on the old VM.
+#
+# Per-process keys: command (required), replicas (0 is allowed: the
+# Deployment exists but runs no pods), port (optional: only then a
+# containerPort, Service and Ingress), strategy (optional, see telegram).
+processes:
+  # [chart] Rails web server. The only process that gets a port, Service and Ingress.
+  web:
+    command: ["bundle", "exec", "puma", "-C", "config/puma.rb"]
+    replicas: 1
+    # Puma listens on $PORT, default 3000 (config/puma.rb).
+    port: 3000
+
+  # [chart] Solid Queue supervisor (bin/jobs): runs background and recurring jobs.
+  # Was `worker_main` (quantity 2) on the VM.
+  worker:
+    command: ["./bin/jobs"]
+    replicas: 2
+
+  # [chart] Telegram long-polling bot (bin/telegram).
+  # MUST stay at 1 replica: Telegram rejects two concurrent getUpdates
+  # pollers for the same bot token. Its Deployment uses the Recreate
+  # strategy so old and new pods never poll at the same time.
+  telegram:
+    command: ["./bin/telegram"]
+    replicas: 1
+    # Deployment strategy type: RollingUpdate (the default when omitted) or
+    # Recreate (stop all old pods before starting new ones).
+    strategy: Recreate
+
+# ---------------------------------------------------------------------------
+# Database migrations (Helm hook Job, runs before every install and upgrade)
+# ---------------------------------------------------------------------------
+migrate:
+  # [chart] Run the migration Job at all.
+  enabled: true
+  # [chart] `db:prepare` creates any missing database (primary, cache, queue,
+  # cable), loads its schema, and runs pending migrations on all four.
+  # The old VM's `rake db:migrate` cannot create the cache/queue/cable DBs
+  # from their schema files on a fresh volume.
+  # NOTE: on a brand-new primary DB, db:prepare also runs db/seeds.rb
+  # (see CHART.md, open questions).
+  command: ["./bin/rails", "db:prepare"]
+  # [chart] Give up on a failing migration after this many retries.
+  backoffLimit: 1
+
+# ---------------------------------------------------------------------------
+# Environment
+# ---------------------------------------------------------------------------
+# [chart] Non-secret env vars shared by every process and the migrate Job.
+# Rendered into a ConfigMap and loaded with envFrom.
+# APP_HOST is NOT listed here: the chart builds it from ingress.host
+# (https://<host>) so the hostname is set in one place only.
+env:
+  RAILS_ENV: production
+  RAILS_LOG_LEVEL: info
+
+# [node01] Name of an existing Secret in the errbot namespace, loaded with
+# envFrom. The chart never creates it and never contains secret values.
+# Expected keys: SECRET_KEY_BASE, AUTHORIZED_USER_EMAIL, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
+# TELEGRAM_BOT_TOKEN. Create it by hand before the first install.
+existingSecret: errbot-secrets
+
+# ---------------------------------------------------------------------------
+# Storage: one volume for all SQLite databases + Active Storage uploads
+# ---------------------------------------------------------------------------
+persistence:
+  # [chart] Where Rails expects storage/ (config/database.yml, config/storage.yml).
+  mountPath: /rails/storage
+  # [node01] Volume size. local-path does not enforce it, but keep it honest.
+  size: 5Gi
+  # [node01] StorageClass. "" = the cluster default (local-path on node01).
+  storageClass: ""
+  # [chart] One node mounts it read-write. Every errbot pod runs on node01, so
+  # all of them can share it. This would NOT work on a multi-node cluster.
+  accessMode: ReadWriteOnce
+
+# ---------------------------------------------------------------------------
+# Pod security
+# ---------------------------------------------------------------------------
+# [chart] The image runs as user/group 1000 (`rails`, see Dockerfile).
+# Stating it here makes that explicit. fsGroup is ignored by local-path
+# volumes; see CHART.md, open questions, on file ownership.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+
+# ---------------------------------------------------------------------------
+# Ingress (web only)
+# ---------------------------------------------------------------------------
+ingress:
+  # [chart] Expose the web process outside the cluster.
+  enabled: true
+  # [chart] k3s ships Traefik as its ingress controller.
+  className: traefik
+  # [node01] Public hostname. Also used to build APP_HOST (https://<host>).
+  # Deliberately empty: this repo is public, so the real hostname lives only in
+  # node01 (private repo), which MUST set it. Rendering fails if it's empty.
+  host: ""
+  # [node01] cert-manager ClusterIssuer: letsencrypt-prod or letsencrypt-staging.
+  clusterIssuer: letsencrypt-prod
+  # [chart] Name of the Secret cert-manager writes the TLS certificate into.
+  # Empty = "<release name>-tls".
+  tlsSecretName: ""
+
+# ---------------------------------------------------------------------------
+# Coming later (not in this version of the chart)
+# ---------------------------------------------------------------------------
+# resources (CPU/memory requests and limits) and health probes
+# (readiness/liveness on /up for web) will be added in a later step.
