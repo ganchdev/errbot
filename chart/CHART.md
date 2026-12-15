@@ -1,6 +1,6 @@
 # errbot Helm chart: design
 
-> **Status:** Steps 1 and 2 are done: `Chart.yaml`, `values.yaml` and all templates exist, and they render and lint cleanly. Not yet included: `resources` and health probes (a later step). Nothing has been installed on the cluster yet.
+> **Status:** Steps 1 and 2 are done: `Chart.yaml`, `values.yaml` and all templates exist, and they render and lint cleanly. Resources and health probes are included too. Nothing has been installed on the cluster yet.
 
 A Helm chart is a folder of YAML **templates** plus a file of **values** that fill them in. `helm install` renders the templates with the values and sends the resulting Kubernetes objects to the cluster. The chart in this repo describes *what errbot needs*. Where it runs (hostname, disk size, which version) is decided by the node01 repo.
 
@@ -78,6 +78,9 @@ So with `image.tag: ""` you get `ghcr.io/ganchdev/errbot:1.2.0`.
 | `processes.telegram.replicas` | `1` | chart | **Must stay 1.** Two pollers on one bot token fight. |
 | `processes.telegram.strategy` | `Recreate` | chart | Deployment strategy type. Omitted = Kubernetes' default `RollingUpdate`. `Recreate` stops the old pod before starting the new one. |
 
+| `processes.*.resources` | web `100m`/`256Mi`, limit `512Mi`; worker `100m`/`384Mi`, limit `768Mi`; telegram `50m`/`192Mi`, limit `384Mi` | chart | CPU/memory requests and a memory limit (see *Resources and probes* below). |
+| `processes.web.probes` | startup, readiness, liveness on `GET /up` | chart | Health checks (see below). Only web has them. |
+
 Any process may have `replicas: 0`: its Deployment still exists but runs no pods (used during the cutover). The template uses `hasKey` rather than `default 1`, because Helm's `default` treats `0` as empty and would turn it into 1.
 
 Why a **map**: `deployment.yaml` does `{{ range $name, $proc := .Values.processes }}` and emits one Deployment per key. The key (`web`, `worker`, `telegram`) becomes the object name suffix and the `component` label. With a map, node01 can also override one field (`processes.worker.replicas: 1`) without restating the whole list.
@@ -90,6 +93,7 @@ Why a **map**: `deployment.yaml` does `{{ range $name, $proc := .Values.processe
 | `migrate.enabled` | `true` | chart | Render the migration hook Job. |
 | `migrate.command` | `./bin/rails db:prepare` | chart | Create missing DBs, load schemas, and run migrations on primary, cache, queue and cable. |
 | `migrate.backoffLimit` | `1` | chart | Retries before the Job (and so the deploy) fails. |
+| `migrate.resources` | `100m`/`256Mi`, limit `512Mi` | chart | Same idea as the processes' resources. |
 
 `db:prepare` and not the VM's `db:migrate`, because a fresh volume has no cache/queue/cable databases. `db:migrate` would only replay `db/*_migrate` folders and would not load `db/{cache,queue,cable}_schema.rb`. `db:prepare` handles both a fresh volume and an existing one. ⚠️ See open question 1 (seeds).
 
@@ -123,8 +127,20 @@ Why a **map**: `deployment.yaml` does `{{ range $name, $proc := .Values.processe
 | `ingress.clusterIssuer` | `letsencrypt-prod` | **node01** | cert-manager issuer (`letsencrypt-staging` while testing). |
 | `ingress.tlsSecretName` | `""` → `errbot-tls` | chart | Where cert-manager stores the certificate. |
 
-### Coming later
-`resources` (CPU/memory requests and limits) and health **probes** (readiness/liveness on `/up` for web) are deliberately left out for now. They come in a later step.
+### Resources and probes
+**Resources.** `requests` is what the scheduler reserves for a pod: it only places the pod on a node with that much free. `limits.memory` is the ceiling: above it the container is OOM-killed and restarted. There is **no CPU limit** on purpose. Ruby copes badly with CPU throttling, and on a single node a short burst hurts nobody. The numbers are first guesses: worker gets the most memory, because `bin/jobs` forks a supervisor, a worker, a dispatcher and a scheduler. Tune them after a few days with `kubectl top pods -n errbot` (k3s ships metrics-server).
+
+**Probes** (web only, all `GET /up` on the named `http` port). `/up` is Rails' built-in `Rails::HealthController` (`config/routes.rb`). It returns 200 once the app has booted and doesn't touch the database. It inherits from `ActionController::Base`, so the app's login checks don't apply to it.
+
+| Probe | Settings | If it fails |
+|---|---|---|
+| `startupProbe` | every 5s, up to 30 failures (150s) | Container restarted. The other two probes only start once this succeeds, so a slow boot isn't mistaken for a hang. |
+| `readinessProbe` | every 10s, timeout 3s, 3 failures | Pod removed from the Service (no traffic), **not** restarted. Also gates rolling updates: the old pod keeps serving until the new one is ready. |
+| `livenessProbe` | every 20s, timeout 5s, 3 failures (~1 min) | Container restarted. |
+
+The kubelet calls the pod by IP. That works because `config.hosts` and `force_ssl` are off in `production.rb`; if either is ever turned on, `/up` must be excluded from it.
+
+Worker and telegram serve no HTTP, so they have no probes. If their process exits, Kubernetes restarts the container anyway. The template copies only the keys `startupProbe`, `readinessProbe` and `livenessProbe` from `probes`, each as a plain Kubernetes probe spec.
 
 ---
 
@@ -163,6 +179,7 @@ The Deployments get a `checksum/config` annotation (a hash of the ConfigMap), so
 - `containerPort` **only if** the process has a `port` (i.e. web).
 - `strategy.type` from the process's `strategy` value, if set. Only telegram sets it (`Recreate`), so the template never hardcodes a process name.
 - `replicas: 0` renders as 0.
+- `resources` and the probes, if the process has them.
 - `checksum/config` annotation on the pod template (see the ConfigMap above).
 
 ### `service.yaml`: Service `errbot-web` (web only)

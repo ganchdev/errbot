@@ -35,7 +35,14 @@ image:
 #
 # Per-process keys: command (required), replicas (0 is allowed: the
 # Deployment exists but runs no pods), port (optional: only then a
-# containerPort, Service and Ingress), strategy (optional, see telegram).
+# containerPort, Service and Ingress), strategy (optional, see telegram),
+# resources (optional), probes (optional, see web).
+#
+# resources: `requests` is what the scheduler reserves for the pod;
+# `limits.memory` is the ceiling: above it the container is OOM-killed and
+# restarted. No CPU limit on purpose: Ruby handles CPU throttling badly, and
+# on a single node a short CPU burst hurts nobody. The numbers are first
+# guesses: tune them with `kubectl top pods -n errbot` after a few days.
 processes:
   # [chart] Rails web server. The only process that gets a port, Service and Ingress.
   web:
@@ -43,12 +50,43 @@ processes:
     replicas: 1
     # Puma listens on $PORT, default 3000 (config/puma.rb).
     port: 3000
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { memory: 512Mi }
+    # Health checks against Rails' built-in GET /up (config/routes.rb).
+    # /up returns 200 once the app has booted; it doesn't touch the DB.
+    # Any of the three may be omitted. Each is a plain Kubernetes probe spec.
+    probes:
+      # Gives a slow boot up to 30 × 5s = 150s. Readiness and liveness
+      # only start once this has succeeded.
+      startupProbe:
+        httpGet: { path: /up, port: http }
+        periodSeconds: 5
+        failureThreshold: 30
+      # Not ready → removed from the Service: no traffic, but not restarted.
+      # Also gates rolling updates: the old pod stays until the new one is ready.
+      readinessProbe:
+        httpGet: { path: /up, port: http }
+        periodSeconds: 10
+        timeoutSeconds: 3
+        failureThreshold: 3
+      # Failing for ~1 minute → the container is restarted.
+      livenessProbe:
+        httpGet: { path: /up, port: http }
+        periodSeconds: 20
+        timeoutSeconds: 5
+        failureThreshold: 3
 
   # [chart] Solid Queue supervisor (bin/jobs): runs background and recurring jobs.
   # Was `worker_main` (quantity 2) on the VM.
   worker:
     command: ["./bin/jobs"]
     replicas: 2
+    # Each pod is a supervisor plus forked worker/dispatcher/scheduler
+    # processes, so it needs more memory than web. No probes: no HTTP to check.
+    resources:
+      requests: { cpu: 100m, memory: 384Mi }
+      limits: { memory: 768Mi }
 
   # [chart] Telegram long-polling bot (bin/telegram).
   # MUST stay at 1 replica: Telegram rejects two concurrent getUpdates
@@ -60,6 +98,10 @@ processes:
     # Deployment strategy type: RollingUpdate (the default when omitted) or
     # Recreate (stop all old pods before starting new ones).
     strategy: Recreate
+    # A single Ruby process that mostly waits on Telegram's long poll.
+    resources:
+      requests: { cpu: 50m, memory: 192Mi }
+      limits: { memory: 384Mi }
 
 # ---------------------------------------------------------------------------
 # Database migrations (Helm hook Job, runs before every install and upgrade)
@@ -76,6 +118,10 @@ migrate:
   command: ["./bin/rails", "db:prepare"]
   # [chart] Give up on a failing migration after this many retries.
   backoffLimit: 1
+  # [chart] Same idea as processes.*.resources.
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
 
 # ---------------------------------------------------------------------------
 # Environment
@@ -138,8 +184,3 @@ ingress:
   # Empty = "<release name>-tls".
   tlsSecretName: ""
 
-# ---------------------------------------------------------------------------
-# Coming later (not in this version of the chart)
-# ---------------------------------------------------------------------------
-# resources (CPU/memory requests and limits) and health probes
-# (readiness/liveness on /up for web) will be added in a later step.

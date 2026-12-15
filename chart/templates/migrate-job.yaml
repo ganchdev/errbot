@@ -49,5 +49,9 @@ spec:
           envFrom:
             - secretRef:
                 name: {{ .Values.existingSecret }}
+          {{- with .Values.migrate.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           {{- include "errbot.storageMount" . | nindent 10 }}
 {{- end }}

@@ -55,5 +55,17 @@ spec:
               containerPort: {{ . }}
               protocol: TCP
           {{- end }}
+          {{- with $proc.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- /* Only these three probe kinds, each copied as-is from values. */}}
+          {{- $probes := $proc.probes | default dict }}
+          {{- range $kind := list "startupProbe" "readinessProbe" "livenessProbe" }}
+          {{- with get $probes $kind }}
+          {{ $kind }}:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- end }}
           {{- include "errbot.storageMount" $ | nindent 10 }}
 {{- end }}
