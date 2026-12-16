@@ -34,7 +34,7 @@ gem "thruster", "0.1.20", require: false
 gem "image_processing", "1.14.0"
 
 group :development, :test do
-  gem "brakeman", "8.0.4", require: false
+  gem "brakeman", "8.1.1", require: false
   gem "bundler-audit", "0.9.3", require: false
   gem "debug", "1.11.1", platforms: [:mri, :windows], require: "debug/prelude"
 end
