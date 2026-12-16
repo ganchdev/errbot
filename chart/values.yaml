@@ -14,7 +14,7 @@ image:
   # [chart] Where CI pushes errbot images (.github/workflows/ci.yml).
   repository: ghcr.io/ganchdev/errbot
   # [node01] Image tag to run. Empty = use .Chart.AppVersion from Chart.yaml.
-  # Always an immutable version like "1.2.0", never "stable", so a
+  # Always an immutable version like "1.3.0", never "stable", so a
   # deploy is reproducible and rolling back means changing a single value.
   tag: ""
   # [chart] Only pull when the tag isn't on the node yet. Safe because tags are immutable.

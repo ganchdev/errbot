@@ -43,15 +43,15 @@ helm template errbot chart/ -n errbot --set ingress.host=errbot.example.com
 | `name` | `errbot` | Chart name. Also the default base for object names. |
 | `type` | `application` | It deploys things (as opposed to a `library` chart of helpers only). |
 | `version` | `0.1.0` | Version of the **chart**. Bump it when anything in `chart/` changes. |
-| `appVersion` | `"1.2.0"` | Version of the **app**. The image tag defaults to it. |
+| `appVersion` | `"1.3.0"` | Version of the **app**. The image tag defaults to it. |
 
 **version vs appVersion.** They move independently. If you fix a typo in a template, bump `version` only. If you release errbot 1.3.0, bump `appVersion` (and `version`, since the chart's content changed).
 
 **How appVersion drives the image tag.** The Deployment template will use
 `image: {{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}`.
-So with `image.tag: ""` you get `ghcr.io/ganchdev/errbot:1.2.0`.
+So with `image.tag: ""` you get `ghcr.io/ganchdev/errbot:1.3.0`.
 
-**It must be a real, immutable tag.** CI (`.github/workflows/ci.yml`) uses release-please. On each release it pushes two tags: `stable` and the bare version (`1.2.0`, no `v`). `1.2.0` is the latest entry in `CHANGELOG.md`. We never use `stable`. It moves, so two pods could run different code under the same name, and a rollback wouldn't really roll anything back.
+**It must be a real, immutable tag.** CI (`.github/workflows/ci.yml`) uses release-please. On each release it pushes two tags: `stable` and the bare version (`1.3.0`, no `v`). `1.3.0` is the latest entry in `CHANGELOG.md`. We never use `stable`. It moves, so two pods could run different code under the same name, and a rollback wouldn't really roll anything back.
 
 ---
 
@@ -278,7 +278,7 @@ Hooks run **before** the ConfigMap exists on first install. So the migrate Job c
 | Old VM | Chart equivalent |
 |---|---|
 | `image: ghcr.io/ganchdev/errbot` | `image.repository` |
-| `imageTag: stable` | `image.tag: ""` → `appVersion` (`1.2.0`). Immutable, set from node01 |
+| `imageTag: stable` | `image.tag: ""` → `appVersion` (`1.3.0`). Immutable, set from node01 |
 | `env.RAILS_ENV: production` | `env.RAILS_ENV` (also baked into the image) |
 | `env.SECRET_KEY_BASE` | key in Secret `errbot-secrets` (`existingSecret`) |
 | `env.AUTHORIZED_USER_EMAIL` | key in Secret `errbot-secrets` |
@@ -301,7 +301,7 @@ Hooks run **before** the ConfigMap exists on first install. So the migrate Job c
 
 1. ✅ **Resolved: seeds on a fresh volume.** `db:prepare` runs `db/seeds.rb` only when it *creates* the primary DB. The VM's data is copied onto the volume before the first real migration (see 2), so the DB already exists and nothing is seeded. Seeding on a fresh volume stays as-is on purpose: it's wanted for future new apps. **Caveat:** if errbot ever starts on an *empty* production volume, the seeds create a "Smoke Test App" project with the guessable ingest token **`one`**. Delete that project, or rotate its token, right away.
 2. **Moving data from the VM, and file ownership.** The container runs as uid/gid **1000**. local-path creates the volume directory world-writable, so a fresh volume works. But files copied from `/data/errbot/` must be `chown -R 1000:1000` on node01. `fsGroup` has no effect on local-path (hostPath) volumes. The copy also needs the PVC's directory path, which is only known after the PVC exists. Agreed flow: `helm install` with `migrate.enabled=false` and all replicas at 0, copy and chown the data, then upgrade normally (that upgrade runs `db:prepare` against the copied DBs). The templates support this (see §5, cutover variant). **Gotcha for the cutover plan:** local-path binds lazily (`WaitForFirstConsumer`). With 0 replicas and no Job, nothing uses the PVC, so it stays `Pending` and **no directory exists on node01 yet**. The cutover needs a short-lived helper pod that mounts `errbot-storage`, both to make the volume exist and as a way to copy the data in (`kubectl cp`, or straight onto the host path once it's bound).
-3. **appVersion `1.2.0`.** Confirm that `ghcr.io/ganchdev/errbot:1.2.0` exists. It's the latest CHANGELOG entry, and CI pushes bare-version tags.
+3. **appVersion `1.3.0`.** Confirm that `ghcr.io/ganchdev/errbot:1.3.0` exists. It's the latest CHANGELOG entry, and CI pushes bare-version tags.
 4. **Rails behind a TLS-terminating proxy.** `config.assume_ssl` / `force_ssl` are off and `config.hosts` is unset in `production.rb`. It works as-is (OmniAuth uses `APP_HOST` for callback URLs), but `assume_ssl = true` would make Rails generate `https://` URLs correctly behind Traefik. That's an app change, so not part of this task.
 5. **Image includes `chart/`.** The Dockerfile's `COPY . .` will now copy `chart/` into the image. It's harmless. Adding `/chart` to `.dockerignore` is optional tidying, and not done here.
 6. **Two Solid Queue supervisors.** With `worker.replicas: 2`, both run the recurring-task scheduler. Solid Queue deduplicates recurring runs, so it's safe. It's simply what the VM did too. `JOB_CONCURRENCY` (default 1) could replace a second pod if you'd rather run fewer pods.
