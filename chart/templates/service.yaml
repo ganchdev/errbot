@@ -1,0 +1,28 @@
+{{- /*
+service.yaml: a Service for every process that has a `port` (only web).
+A Service is a stable in-cluster name + IP in front of pods that come and
+go. It finds its pods by label (the selector), not by name. Workers and the
+telegram bot receive no traffic, so they get no Service.
+*/ -}}
+{{- range $name, $proc := .Values.processes }}
+{{- if $proc.port }}
+{{- $component := dict "ctx" $ "component" $name }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "errbot.fullname" $ }}-{{ $name }}
+  labels:
+    {{- include "errbot.componentLabels" $component | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "errbot.selectorLabels" $component | nindent 4 }}
+  ports:
+    - name: http
+      port: 80
+      # The container port *named* http in the Deployment (3000 for Puma).
+      targetPort: http
+      protocol: TCP
+{{- end }}
+{{- end }}

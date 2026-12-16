@@ -1,0 +1,13 @@
+apiVersion: v2
+name: errbot
+description: errbot (Rails 8 + SQLite error tracker) for the node01 k3s cluster
+type: application
+
+# Version of the CHART itself. Bump it whenever anything under chart/ changes.
+version: 0.1.0
+
+# Version of the APP this chart deploys. The image tag defaults to this value
+# (see image.tag in values.yaml), so it must be a real, immutable tag that CI
+# has pushed to ghcr.io/ganchdev/errbot: release-please versions without a
+# leading "v", e.g. "1.3.0". Never "stable".
+appVersion: "1.3.0"

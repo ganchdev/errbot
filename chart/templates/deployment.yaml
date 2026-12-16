@@ -1,0 +1,71 @@
+{{- /*
+deployment.yaml: one Deployment per entry in .Values.processes
+(web, worker, telegram). A Deployment keeps `replicas` copies of a pod
+running and replaces them when the spec changes (new image, new env).
+
+All of them run the same image, load the same env, and mount the same
+PVC, because SQLite is just files in /rails/storage.
+*/ -}}
+{{- range $name, $proc := .Values.processes }}
+{{- $component := dict "ctx" $ "component" $name }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "errbot.fullname" $ }}-{{ $name }}
+  labels:
+    {{- include "errbot.componentLabels" $component | nindent 4 }}
+spec:
+  {{- /* hasKey, not `default 1`: default would turn an intentional 0 into 1. */}}
+  replicas: {{ hasKey $proc "replicas" | ternary $proc.replicas 1 }}
+  {{- with $proc.strategy }}
+  strategy:
+    type: {{ . }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "errbot.selectorLabels" $component | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "errbot.componentLabels" $component | nindent 8 }}
+      annotations:
+        # A hash of the ConfigMap. Change an env value → hash changes →
+        # pod template changes → Kubernetes rolls the pods. Without this,
+        # running pods would keep the old env.
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") $ | sha256sum }}
+    spec:
+      {{- include "errbot.podSecurityContext" $ | nindent 6 }}
+      {{- include "errbot.storageVolume" $ | nindent 6 }}
+      containers:
+        - name: {{ $name }}
+          image: {{ include "errbot.image" $ }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          # `args`, not `command`: keeps the image ENTRYPOINT (bin/docker-entrypoint).
+          args:
+            {{- toYaml (required (printf "processes.%s.command is required" $name) $proc.command) | nindent 12 }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "errbot.configMapName" $ }}
+            - secretRef:
+                name: {{ $.Values.existingSecret }}
+          {{- with $proc.port }}
+          ports:
+            - name: http
+              containerPort: {{ . }}
+              protocol: TCP
+          {{- end }}
+          {{- with $proc.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- /* Only these three probe kinds, each copied as-is from values. */}}
+          {{- $probes := $proc.probes | default dict }}
+          {{- range $kind := list "startupProbe" "readinessProbe" "livenessProbe" }}
+          {{- with get $probes $kind }}
+          {{ $kind }}:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- end }}
+          {{- include "errbot.storageMount" $ | nindent 10 }}
+{{- end }}

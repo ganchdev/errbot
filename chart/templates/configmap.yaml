@@ -1,0 +1,17 @@
+{{- /*
+configmap.yaml: one ConfigMap with errbot's NON-secret environment.
+Every Deployment loads it whole with `envFrom`, so each key becomes an env
+var. Secret values live in .Values.existingSecret instead (never here).
+APP_HOST is built from ingress.host so the hostname is typed only once.
+*/ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "errbot.configMapName" . }}
+  labels:
+    {{- include "errbot.labels" . | nindent 4 }}
+data:
+  {{- range $key, $value := .Values.env }}
+  {{ $key }}: {{ $value | toString | quote }}
+  {{- end }}
+  APP_HOST: {{ include "errbot.appHost" . | quote }}
