@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.4.0](https://github.com/ganchdev/errbot/compare/v1.3.0...v1.4.0) (2026-12-16)
+
+
+### Features
+
+* **chart:** add Helm chart for the node01 k3s cluster ([#39](https://github.com/ganchdev/errbot/issues/39)) ([3d64f45](https://github.com/ganchdev/errbot/commit/3d64f45891d4930fab0e27825e47e43f87704c0e))
+
+
+### Bug Fixes
+
+* bump Ruby to 3.3.14 (3.3.1 not available on ubuntu-26.04 runners) ([#40](https://github.com/ganchdev/errbot/issues/40)) ([f1cb919](https://github.com/ganchdev/errbot/commit/f1cb919c6b277c2f14a5b58275ce40e905b4d5da))
+
 ## [1.3.0](https://github.com/ganchdev/errbot/compare/v1.2.0...v1.3.0) (2026-04-26)
 
 
