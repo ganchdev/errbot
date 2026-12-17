@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.0](https://github.com/ganchdev/errbot/compare/v1.4.0...v1.5.0) (2026-12-17)
+
+
+### Features
+
+* upgrade to Ruby 4.0.10 and latest Rails main ([#42](https://github.com/ganchdev/errbot/issues/42)) ([dbd80d5](https://github.com/ganchdev/errbot/commit/dbd80d543cfd0dfac67b62ba5f72e4b4bd848288))
+
 ## [1.4.0](https://github.com/ganchdev/errbot/compare/v1.3.0...v1.4.0) (2026-12-16)
 
 
