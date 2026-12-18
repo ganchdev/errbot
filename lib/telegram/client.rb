@@ -2,15 +2,33 @@
 
 require "json"
 require "net/http"
+require "openssl"
+require "socket"
 require "uri"
 
 module Telegram
 
   class Error < StandardError; end
 
+  # Raised when the Telegram API can't be reached (connection reset, timeout,
+  # DNS or TLS failure). Transient: callers should back off and retry.
+  class NetworkError < Error; end
+
   class Client
 
     API_BASE_URL = "https://api.telegram.org"
+
+    NETWORK_ERRORS = [
+      Errno::ECONNRESET,
+      Errno::ECONNREFUSED,
+      Errno::EHOSTUNREACH,
+      Errno::ETIMEDOUT,
+      Net::OpenTimeout,
+      Net::ReadTimeout,
+      OpenSSL::SSL::SSLError,
+      SocketError,
+      EOFError
+    ].freeze
 
     def initialize(bot_token:, base_url: API_BASE_URL, logger: Rails.logger)
       @bot_token = bot_token
@@ -59,6 +77,8 @@ module Telegram
     rescue JSON::ParserError => e
       logger.error("Telegram API returned invalid JSON: #{e.message}")
       raise Error, "Telegram API returned invalid JSON"
+    rescue *NETWORK_ERRORS => e
+      raise NetworkError, "Telegram API request #{method_name} failed: #{e.class}: #{e.message}"
     end
 
   end
