@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.1](https://github.com/ganchdev/errbot/compare/v1.5.0...v1.5.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **docker:** copy .ruby-version before bundle install ([#44](https://github.com/ganchdev/errbot/issues/44)) ([955a1ed](https://github.com/ganchdev/errbot/commit/955a1ede0890a4e9f0fa8b783c00a17e7e7c7ab6))
+
 ## [1.5.0](https://github.com/ganchdev/errbot/compare/v1.4.0...v1.5.0) (2026-12-17)
 
 
