@@ -7,6 +7,7 @@ module Telegram
 
     DEFAULT_TIMEOUT_SECONDS = 20
     DEFAULT_BACKOFF_SECONDS = 5
+    MAX_BACKOFF_SECONDS = 60
 
     def initialize(client:, handler:, logger: Rails.logger, timeout: DEFAULT_TIMEOUT_SECONDS,
                    error_backoff: DEFAULT_BACKOFF_SECONDS)
@@ -16,6 +17,7 @@ module Telegram
       @timeout = timeout
       @error_backoff = error_backoff
       @next_offset = nil
+      @consecutive_failures = 0
       @running = true
     end
 
@@ -34,9 +36,12 @@ module Telegram
         handler.call(update)
         @next_offset = update.fetch("update_id") + 1
       end
+      @consecutive_failures = 0
     rescue Telegram::Error => e
-      logger.error("Telegram polling failed: #{e.message}")
-      sleep(error_backoff)
+      delay = current_backoff
+      @consecutive_failures += 1
+      logger.error("Telegram polling failed: #{e.message} (retrying in #{delay}s)")
+      sleep(delay)
     end
 
     def stop
@@ -49,6 +54,12 @@ module Telegram
 
     def running?
       @running
+    end
+
+    # Doubles the backoff for each consecutive failure, capped at MAX_BACKOFF_SECONDS.
+    def current_backoff
+      cap = [MAX_BACKOFF_SECONDS, error_backoff].max
+      (error_backoff * (2**[@consecutive_failures, 10].min)).clamp(0, cap)
     end
 
   end
